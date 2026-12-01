@@ -2215,7 +2215,10 @@ guard:
 - 两个 workflow YAML 结构解析通过：`daily.yml` jobs = `[guard, report]`，`watchdog.yml` jobs = `[watchdog]`，cron 均与预期一致。
 - 守卫时间边界实测：`0800/0929/1531/1700/2117` → 执行；`0930/1200/1500/1530` → 跳过。
 - 看门狗判定逻辑用真实 API 跑通：2026-12-01 当天 `today_runs=1 ok=0 running=0 failed=1 skipped=0` → `need=true`（正是 11:48 那次失败），判定分支 7 种组合全部符合预期。
-- 提交 `daily.yml` 会触发一次 `push` 运行，盘中时段应看到 `guard` 绿、`report` skipped、run 整体 success。
+- **实测（2026-12-01 12:47，push 触发 run `46578253454`）**：`guard` = success、`report` = **skipped**、run 整体 = success，
+  日志出现 `##[warning]当前北京时间 12:47 处于 A 股盘中（09:30-15:30），本轮跳过，不产出数据也不报错；当晚 22:30 / 23:30 由看门狗自动补跑。`
+  —— 确认盘中不再出现红叉，且 `report` 的 skipped 能被看门狗识别。
+- **`watchdog.yml` 已被 GitHub 识别**：`/actions/workflows` 返回 `state=active`，cron `30 14,15 * * 1-5` 生效。
 
 ### F. 已知边界
 
