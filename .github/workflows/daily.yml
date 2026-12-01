@@ -20,7 +20,39 @@ permissions:
   contents: write
 
 jobs:
+  # 盘中守卫（2026-12-01 新增）
+  # 背景：GitHub Actions 的 schedule 在平台繁忙时会漂移数小时甚至丢事件。
+  # 2026-12-01 实测：21:17 的事件漂到次日 11:48 执行，A 股正在盘中，
+  # 行情 K 线里已有当日未收盘的 bar，而中证官网当日点位要 15:00 后才发布，
+  # 护栏判定「权威源最新日 < 窗口末端」拒绝上线 —— 这是保护在起作用，不是数据故障。
+  # 这里在盘中直接跳过整轮，让 run 不出现红叉（report job 变 skipped，run 记为 success），
+  # 当晚由 watchdog.yml 按「report job 是否真的成功」判定并补跑。
+  # 手动 workflow_dispatch 不受限制：人工补跑本来就可能发生在任何时间。
+  guard:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - name: 判断是否处于 A 股盘中
+        id: check
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "手动触发，跳过盘中守卫，正常执行。"
+            exit 0
+          fi
+          hm=$((10#$(TZ=Asia/Shanghai date +%H%M)))
+          if [ "$hm" -ge 930 ] && [ "$hm" -le 1530 ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::当前北京时间 $(TZ=Asia/Shanghai date '+%H:%M') 处于 A 股盘中（09:30-15:30），本轮跳过，不产出数据也不报错；当晚 22:30 / 23:30 由看门狗自动补跑。"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "当前北京时间 $(TZ=Asia/Shanghai date '+%H:%M')，不在盘中，正常执行。"
+          fi
+
   report:
+    needs: guard
+    if: needs.guard.outputs.run == 'true'
     runs-on: ubuntu-latest
     env:
       A_STOCK_API_KEY: ${{ secrets.A_STOCK_API_KEY }}
