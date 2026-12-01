@@ -20,13 +20,16 @@ permissions:
   contents: write
 
 jobs:
-  # 盘中守卫（2026-12-01 新增）
-  # 背景：GitHub Actions 的 schedule 在平台繁忙时会漂移数小时甚至丢事件。
-  # 2026-12-01 实测：21:17 的事件漂到次日 11:48 执行，A 股正在盘中，
-  # 行情 K 线里已有当日未收盘的 bar，而中证官网当日点位要 15:00 后才发布，
-  # 护栏判定「权威源最新日 < 窗口末端」拒绝上线 —— 这是保护在起作用，不是数据故障。
-  # 这里在盘中直接跳过整轮，让 run 不出现红叉（report job 变 skipped，run 记为 success），
-  # 当晚由 watchdog.yml 按「report job 是否真的成功」判定并补跑。
+  # 盘中守卫（2026-12-01 新增，同日定稿）
+  # 背景：GitHub 的 schedule 对这批仓库有 6~14 小时延迟（21 次实测中位 8.6h），
+  # 21:17 的计划实际落在次日凌晨 4~7 点；偶发溢出会撞进 A 股盘中。
+  # 2026-12-01 就是溢出到 11:48：行情 K 线里已有当日未收盘的 bar，
+  # 而中证官网当日点位要 15:00 后才发布，护栏判定「权威源最新日 < 窗口末端」
+  # 拒绝上线 —— 这是保护在起作用，不是数据故障。
+  # 这里在盘中直接跳过整轮，让 run 不出现红叉（report job 变 skipped，run 记为 success）。
+  # 漏掉的交易日由 ETF_EXCHANGE_TAIL=10 的尾部窗口在下一轮自动回填。
+  # 不设晚间看门狗：看门狗自身的 cron 同样被延迟 8 小时，与 daily 的窗口重叠、
+  # 先后顺序不保证，反而有重复发邮件的风险（2026-12-01 晚撤掉，见 README 附录）。
   # 手动 workflow_dispatch 不受限制：人工补跑本来就可能发生在任何时间。
   guard:
     runs-on: ubuntu-latest
@@ -44,7 +47,7 @@ jobs:
           hm=$((10#$(TZ=Asia/Shanghai date +%H%M)))
           if [ "$hm" -ge 930 ] && [ "$hm" -le 1530 ]; then
             echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::当前北京时间 $(TZ=Asia/Shanghai date '+%H:%M') 处于 A 股盘中（09:30-15:30），本轮跳过，不产出数据也不报错；当晚 22:30 / 23:30 由看门狗自动补跑。"
+            echo "::warning::当前北京时间 $(TZ=Asia/Shanghai date '+%H:%M') 处于 A 股盘中（09:30-15:30），本轮跳过，不产出数据也不报错；漏掉的交易日由下一轮尾部窗口（ETF_EXCHANGE_TAIL=10）自动回填。"
           else
             echo "run=true" >> "$GITHUB_OUTPUT"
             echo "当前北京时间 $(TZ=Asia/Shanghai date '+%H:%M')，不在盘中，正常执行。"
