@@ -140,7 +140,35 @@ def get_premium(out):
 
 
 # ── 4. 市场宽度（当日快照 + 本地自建历史） ─────────────────────
+def _in_session():
+    """当前是否处于 A 股盘中（北京时间工作日 09:30-15:30）。"""
+    now = datetime.now(BJT)
+    return now.weekday() < 5 and 930 <= now.hour * 100 + now.minute <= 1530
+
+
 def get_breadth(out):
+    # 盘中守卫（2026-12-14 新增）：上游 /api/market-breadth 只给「当日快照」，
+    # 盘中抓会写入未收盘的不完整涨跌家数，比缺失更糟（且无法回填）。
+    # 改为读取本地历史最后一条，看板显示上一交易日，与整体 T-1 口径一致。
+    if _in_session():
+        hist = {}
+        if os.path.exists(BREADTH_HIST):
+            try:
+                with open(BREADTH_HIST, encoding='utf-8') as f:
+                    hist = json.load(f)
+            except Exception:
+                hist = {}
+        rows = [r for r in (hist.get('rows') or []) if r.get('date')]
+        if rows:
+            last = rows[-1]
+            out['breadth'] = {
+                'unit': 'counts',
+                'note': '盘中跳过抓取，显示上一交易日（%s）' % last.get('date'),
+                'today': last,
+                'history': rows,
+            }
+        warn('当前处于 A 股盘中，跳过宽度抓取（避免写入未收盘的不完整快照）')
+        return
     j = _get('/api/market-breadth')
     if not j.get('total'):
         raise RuntimeError('宽度返回空分布')

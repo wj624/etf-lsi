@@ -20,42 +20,16 @@ permissions:
   contents: write
 
 jobs:
-  # 盘中守卫（2026-12-01 新增，同日定稿）
-  # 背景：GitHub 的 schedule 对这批仓库有 6~14 小时延迟（21 次实测中位 8.6h），
-  # 21:17 的计划实际落在次日凌晨 4~7 点；偶发溢出会撞进 A 股盘中。
-  # 2026-12-01 就是溢出到 11:48：行情 K 线里已有当日未收盘的 bar，
-  # 而中证官网当日点位要 15:00 后才发布，护栏判定「权威源最新日 < 窗口末端」
-  # 拒绝上线 —— 这是保护在起作用，不是数据故障。
-  # 这里在盘中直接跳过整轮，让 run 不出现红叉（report job 变 skipped，run 记为 success）。
-  # 漏掉的交易日由 ETF_EXCHANGE_TAIL=10 的尾部窗口在下一轮自动回填。
-  # 不设晚间看门狗：看门狗自身的 cron 同样被延迟 8 小时，与 daily 的窗口重叠、
-  # 先后顺序不保证，反而有重复发邮件的风险（2026-12-01 晚撤掉，见 README 附录）。
-  # 手动 workflow_dispatch 不受限制：人工补跑本来就可能发生在任何时间。
-  guard:
-    runs-on: ubuntu-latest
-    outputs:
-      run: ${{ steps.check.outputs.run }}
-    steps:
-      - name: 判断是否处于 A 股盘中
-        id: check
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            echo "手动触发，跳过盘中守卫，正常执行。"
-            exit 0
-          fi
-          hm=$((10#$(TZ=Asia/Shanghai date +%H%M)))
-          if [ "$hm" -ge 930 ] && [ "$hm" -le 1530 ]; then
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::当前北京时间 $(TZ=Asia/Shanghai date '+%H:%M') 处于 A 股盘中（09:30-15:30），本轮跳过，不产出数据也不报错；漏掉的交易日由下一轮尾部窗口（ETF_EXCHANGE_TAIL=10）自动回填。"
-          else
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            echo "当前北京时间 $(TZ=Asia/Shanghai date '+%H:%M')，不在盘中，正常执行。"
-          fi
-
+  # ── 盘中守卫已移除（2026-12-14）──────────────────────────────────
+  # 原 guard job 在 09:30–15:30 跳过整轮，目的是避免「盘中跑必然被护栏拦下」的红叉。
+  # 但 2026-12-10 起 GitHub schedule 延迟从 8~11h 恶化到 14~18h，21:17 的计划
+  # 每天都被推到次日 10:00–15:00，guard 连续 3 天（12-10 / 12-11 / 12-12）跳过整轮，
+  # report 全部 skipped、run 仍是绿色 —— 数据静默停在 12-08，无人察觉。
+  # 现在改为「照常执行 + 内部回退」：
+  #   · fetch_data.py  盘中把窗口末端回退到上一交易日，产出 T-1 完整数据；
+  #   · fetch_signals.py 盘中跳过宽度抓取，避免把未收盘快照写进历史。
+  # 护栏（权威源最新日 < 窗口末端）保留为最后防线：真取不到数据仍会红。
   report:
-    needs: guard
-    if: needs.guard.outputs.run == 'true'
     runs-on: ubuntu-latest
     env:
       A_STOCK_API_KEY: ${{ secrets.A_STOCK_API_KEY }}

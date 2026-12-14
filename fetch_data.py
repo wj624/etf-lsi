@@ -305,6 +305,23 @@ def main():
     days = alldays[-DAYS:]
     print('use last %d: %s -> %s' % (len(days), days[0][0], days[-1][0]))
 
+    # ── 盘中守卫（2026-12-14 新增）──────────────────────────────────
+    # 背景：GitHub schedule 对本账号的延迟已从 8~11h 恶化到 14~18h，
+    # 21:17 的计划每天都被推到次日 10:00–15:00（A 股盘中）。
+    # 盘中时中证官网当日点位要 15:00 后才发布，护栏会判定
+    # 「权威源最新日 < 窗口末端」并抛错；而 daily.yml 的 guard 会提前跳过整轮，
+    # 结果是连续多天静默停摆（2026-12-10 ~ 12-12 连续 3 天，数据停在 12-08）。
+    # 这里改为：盘中执行时把窗口末端回退到上一交易日，产出 T-1 完整数据，
+    # 既不红叉也不停摆；次日再跑自然补齐。护栏保留，作为最后防线。
+    _now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8)))
+    _hm = _now.hour * 100 + _now.minute
+    if _now.weekday() < 5 and 930 <= _hm <= 1530 \
+            and len(days) > 1 and days[-1][0] == _now.date().isoformat():
+        _dropped = days.pop()
+        print('::warning::当前北京时间 %s 处于 A 股盘中，窗口末端由 %s 回退到 %s'
+              '（中证点位 15:00 后才发布），本轮产出 T-1 数据，次日自动补齐'
+              % (_now.strftime('%H:%M'), _dropped[0], days[-1][0]), flush=True)
+
     out = {}
     if os.path.exists(CACHE):
         try:
