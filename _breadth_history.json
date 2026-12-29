@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-29 07:35",
+ "updated": "2026-12-30 05:02",
  "rows": [
   {
    "date": "2026-11-04",
@@ -395,6 +395,18 @@
    "limit_up": 44,
    "limit_down": 46,
    "max_streak": 3,
+   "is_today": false
+  },
+  {
+   "date": "2026-12-29",
+   "up": 3364,
+   "down": 1876,
+   "flat": 144,
+   "total": 5384,
+   "up_pct": 62.5,
+   "limit_up": 60,
+   "limit_down": 15,
+   "max_streak": 4,
    "is_today": false
   }
  ]
